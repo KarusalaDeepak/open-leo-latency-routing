@@ -104,6 +104,23 @@ See [data and provenance](docs/DATA_AND_PROVENANCE.md), the
 [feature and target contract](docs/model_feature_contract.md), and
 [third-party notices](docs/THIRD_PARTY_NOTICES.md).
 
+## Reproducing the Paper 2 supplement
+
+| Analysis | Entry point or companion input | Reproduction setting |
+| --- | --- | --- |
+| CoNEXT primary audit | `scripts/run_conext23_external_gate.py` | April 23 development; April 24-28 conditional gate evidence. |
+| Independent-episode power | `scripts/run_synthetic_operator_power.py` | Base seed 20260926; fresh evidence and locked tests per repetition. |
+| Campaign-structured simulation | `scripts/simulate_structured_campaign_admission.py` | Base seed 20261104; independent streams per scenario, group count and repetition. |
+| COMMECT within-drive intervals | Paired, segment-stratified circular block bootstrap | 2,000 resamples; seed 42 for percentile intervals, 43 for the centered-null diagnostic. |
+| Naive CoNEXT interval comparator | Paired interval bootstrap (not the release certificate) | 10,000 independent interval resamples; seed 20261103. |
+
+The revised supplementary source ZIP includes frozen, compressed CoNEXT and
+NUWiNS inputs in `analysis/`. Its top-level `README.txt` gives the commands for
+replaying the hindsight comparison, road-decision audit, cap and target
+sensitivities, and single-trip transfer check. These inputs reproduce the
+reported comparisons without treating hindsight as an online policy or
+pooling NUWiNS with CoNEXT.
+
 ## Layout
 
 - `src/open_leo_latency_routing/`: forecasting, features, policies and inference.
