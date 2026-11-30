@@ -376,6 +376,9 @@ def evaluate_sample(
     )
     evidence = selection.evidence_frame().set_index("policy").loc["candidate"]
     active_deltas = _policy_active_group_deltas(arrays)
+    policy_active_campaign_mean_success = (
+        float(np.mean(active_deltas)) if len(active_deltas) else float("nan")
+    )
     magnitude_lcb = empirical_bernstein_lcb(
         active_deltas,
         alpha=float(evidence["alpha_success_bound"]),
@@ -410,6 +413,7 @@ def evaluate_sample(
         "candidate_complete_case_success": float(candidate_success.mean()),
         "reactive_scheduled_success_lower": float(reactive_success.sum() / scheduled),
         "candidate_scheduled_success_lower": float(candidate_success.sum() / scheduled),
+        "policy_active_campaign_mean_success": policy_active_campaign_mean_success,
         "primary_sign_lcb": float(evidence["success_delta_lcb"]),
         "magnitude_lcb": magnitude_lcb,
         "sign_success_pass": bool(evidence["primary_success_noninferior"]),
@@ -514,6 +518,9 @@ def run_structured_power(
                         cell["candidate_complete_case_success"]
                         - cell["reactive_complete_case_success"]
                     ).median()
+                ),
+                "median_policy_active_campaign_mean_success": float(
+                    cell["policy_active_campaign_mean_success"].median()
                 ),
                 "sign_success_pass_rate": float(
                     cell["sign_success_pass"].mean()
@@ -659,6 +666,18 @@ def write_outputs(
             "future_states": "uniform-pass, generic-opportunity, and uniform-fail regimes",
             "rare_tail_probability_per_epoch": 0.025,
             "missingness": "base probability plus latency-dependent increments",
+        },
+        "success_point_estimands": {
+            "median_candidate_minus_reactive_success": (
+                "Median across repetitions of the pooled complete-case success "
+                "difference; retained as a descriptive diagnostic."
+            ),
+            "median_policy_active_campaign_mean_success": (
+                "Median across repetitions of the equal-weight mean of candidate-"
+                "specific eligible campaign policy-active success differences; "
+                "this is the point estimand aligned with the sign and magnitude "
+                "certificates."
+            ),
         },
         "admission_fraction_uncertainty": (
             "Two-sided 95% Wilson binomial intervals across independent simulation "

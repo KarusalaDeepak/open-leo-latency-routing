@@ -129,6 +129,42 @@ can produce tiny nonzero spreads. Standardizing those features magnifies
 otherwise negligible differences. This reproduces the archived estimator;
 it does not interpret numerical noise as measured peer variation.
 
+### Reproduce the policy-active success column in Table VI
+
+From the repository root, with the reference environment active, run:
+
+```sh
+python3 scripts/simulate_structured_campaign_admission.py --seed 20261104 --repetitions 30
+python3 - <<'PY'
+import csv
+from pathlib import Path
+
+summary = Path("results/structured_campaign_admission/structured_campaign_power_summary.csv")
+with summary.open(newline="") as f:
+    for row in csv.DictReader(f):
+        if int(row["group_count"]) == 3200:
+            pp = 100 * float(row["median_policy_active_campaign_mean_success"])
+            print(f"{row['scenario']:26s} {pp:+.1f} pp")
+PY
+```
+
+| Scenario (3,200 campaigns) | Expected difference |
+| --- | ---: |
+| Strong benefit | +99.0 pp |
+| Near-boundary benefit | +15.7 pp |
+| Success gain, tail trade-off | +79.9 pp |
+| Rare severe campaign loss | +86.8 pp |
+| Unsafe regression | -40.3 pp |
+
+Within each campaign, compare candidate and baseline successes only on
+policy-active opportunities. Give each campaign with at least one such
+opportunity equal weight. The detail CSV reports this candidate-minus-baseline
+difference as `policy_active_campaign_mean_success` per repetition (blank if no
+campaign qualifies). Table VI uses the median across repetitions, multiplied
+by 100 to convert proportions to percentage points. Do not use
+`median_candidate_minus_reactive_success` for this column: that statistic
+pools complete-case intervals instead.
+
 | Analysis | Entry point or companion input | Reproduction setting |
 | --- | --- | --- |
 | CoNEXT primary audit | `scripts/run_conext23_external_gate.py` | April 23 development; April 24-28 conditional gate evidence. |

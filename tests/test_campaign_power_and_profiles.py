@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import inspect
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -26,8 +27,10 @@ from scripts.simulate_campaign_admission_power import (
 )
 from scripts.simulate_structured_campaign_admission import (
     SCENARIOS as STRUCTURED_SCENARIOS,
+    evaluate_sample,
     generate_campaign_sample,
     run_structured_power,
+    structured_config,
     wilson_binomial_interval,
 )
 
@@ -178,13 +181,13 @@ def test_structured_campaign_generator_exercises_declared_conditions() -> None:
 def test_structured_power_is_deterministic_and_rejects_unsafe_candidate() -> None:
     unsafe = (STRUCTURED_SCENARIOS[-1],)
     first_detail, first_summary, _ = run_structured_power(
-        repetitions=2,
+        repetitions=3,
         seed=91,
         group_counts=(30,),
         scenarios=unsafe,
     )
     second_detail, second_summary, _ = run_structured_power(
-        repetitions=2,
+        repetitions=3,
         seed=91,
         group_counts=(30,),
         scenarios=unsafe,
@@ -198,8 +201,35 @@ def test_structured_power_is_deterministic_and_rejects_unsafe_candidate() -> Non
     assert 0.0 < first_summary["sign_gate_admission_ci95_high"].item() < 1.0
     assert "tail_gain_point_ms" in first_detail.columns
     assert "median_tail_gain_point_ms" in first_summary.columns
+    assert "policy_active_campaign_mean_success" in first_detail.columns
+    assert "median_policy_active_campaign_mean_success" in first_summary.columns
     assert first_detail["tail_gain_point_ms"].notna().all()
     assert first_summary["median_tail_gain_point_ms"].notna().all()
+    assert first_detail["policy_active_campaign_mean_success"].between(-1.0, 1.0).all()
+    assert first_summary["median_policy_active_campaign_mean_success"].between(-1.0, 1.0).all()
+    assert first_summary["median_policy_active_campaign_mean_success"].item() == pytest.approx(
+        first_detail["policy_active_campaign_mean_success"].median()
+    )
+
+
+def test_table_vi_mean_weights_only_active_campaigns_equally() -> None:
+    # Campaign 0 gains one success. Campaign 1 gains one and loses two.
+    # Campaign 2 has no active opportunity and must not dilute the mean.
+    arrays = {
+        "group_ids": np.array([0, 1, 1, 1, 2]),
+        "reactive": np.array([80, 40, 40, 80, 40]),
+        "candidate": np.array([40, 80, 80, 40, 40]),
+        "generic": np.array([True, True, True, True, False]),
+        "active": np.array([True, True, True, True, False]),
+    }
+    metadata = {"scheduled_epoch_count": 5}
+    config = structured_config(91)
+    result = evaluate_sample(arrays, metadata, config=config)
+    assert result["candidate_complete_case_success"] == result["reactive_complete_case_success"]
+    assert result["policy_active_campaign_mean_success"] == pytest.approx((1 - 1 / 3) / 2)
+
+    same_choices = dict(arrays, candidate=arrays["reactive"], active=np.zeros(5, dtype=bool))
+    assert np.isnan(evaluate_sample(same_choices, metadata, config=config)["policy_active_campaign_mean_success"])
 
 
 def test_wilson_interval_reports_uncertainty_at_extreme_admission_counts() -> None:
