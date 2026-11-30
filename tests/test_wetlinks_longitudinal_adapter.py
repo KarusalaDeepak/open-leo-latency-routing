@@ -1,7 +1,11 @@
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from open_leo_latency_routing.optimization.calibrated_risk import (
     add_calibrated_mixture_risk_scores,
@@ -9,8 +13,56 @@ from open_leo_latency_routing.optimization.calibrated_risk import (
 )
 from scripts.run_wetlinks_longitudinal_validation import (
     _attach_paired_residual_covariance,
+    _reference_decimal,
+    _risk_diagnostics,
     _time_split,
 )
+
+
+def test_wetlinks_reference_arithmetic_and_one_sided_cutoff():
+    assert _reference_decimal("60.998999999999995") == 60.999
+    assert _reference_decimal("-2.5e-2") == -0.025
+    assert np.isnan(_reference_decimal(""))
+    # Only 1.282 (not 1.645) puts the residual of 1.4 outside the envelope.
+    predictions = pd.DataFrame({
+        "target_next": [0.0, 1.0, 1.4, 2.0],
+        "pred_calibrated_fusion": np.zeros(4),
+        "pred_disagreement_normalized": [1, 2, 3, 4],
+        "pred_mixture_std": np.ones(4),
+    })
+    risk = _risk_diagnostics(predictions)
+    assert risk["gaussian_z"] == pytest.approx(1.2815515655446004)
+    assert risk["empirical_upper_coverage"] == 0.5
+
+
+@pytest.mark.skipif(not os.getenv("WETLINKS_SOURCE_DIR"), reason="requires public site tables")
+def test_figure_s2_from_source_measurements(tmp_path):
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    bins = tmp_path / "bins.csv"
+    subprocess.run([sys.executable, str(scripts / "build_wetlinks_longitudinal_table.py"),
+                    "--input-dir", os.environ["WETLINKS_SOURCE_DIR"], "--output", str(bins)], check=True)
+    subprocess.run([sys.executable, str(scripts / "run_wetlinks_longitudinal_validation.py"),
+                    "--time-bins", str(bins), "--output-dir", str(tmp_path)], check=True)
+    metrics = pd.read_csv(tmp_path / "late_holdout_model_metrics.csv").set_index("model")
+    assert metrics.rows.eq(7596).all()
+    np.testing.assert_allclose(
+        metrics.loc[["persistence", "temporal_ridge", "context_ridge", "calibrated_fusion"], "mae_ms"],
+        [5.022307135334387, 3.9028434733133452, 4.084503204153174, 3.90345039696935],
+        rtol=0, atol=1e-8,
+    )
+    sites = pd.read_csv(tmp_path / "cross_site_transfer_summary.csv").set_index("held_out_target_site")
+    assert sites.test_rows.eq(3798).all()
+    np.testing.assert_allclose(
+        sites.loc[["wetlinks/utwente", "wetlinks/uos-rz"],
+                  ["persistence_mae_ms", "transferred_temporal_mae_ms"]],
+        [[4.960521, 3.842693], [5.084094, 4.043972]], rtol=0, atol=1e-6,
+    )
+    risk = pd.read_csv(tmp_path / "risk_diagnostics.csv").iloc[0]
+    np.testing.assert_allclose(
+        [risk.spearman_disagreement_vs_absolute_error, risk.high_error_detection_auroc,
+         risk.empirical_upper_coverage],
+        [0.0130858235907571, 0.5007836039459068, 0.9331226961558715], rtol=0, atol=1e-9,
+    )
 
 
 def test_wetlinks_builder_marks_distributed_sites_as_non_policy_data(tmp_path):

@@ -106,6 +106,29 @@ See [data and provenance](docs/DATA_AND_PROVENANCE.md), the
 
 ## Reproducing the Paper 2 supplement
 
+**WetLinks Figure S2.** From the repository root, use the reference environment
+above. The download pins both site files to the published revision and checks
+their SHA-256 digests. These commands refit from measurements, not saved forecasts.
+
+```sh
+bash scripts/download_wetlinks_data.sh
+python3 scripts/build_wetlinks_longitudinal_table.py
+python3 scripts/run_wetlinks_longitudinal_validation.py
+WETLINKS_SOURCE_DIR="$PWD/data/external/wetlinks_dataset/Preprocessed_Data" PYTHONPATH=src python3 -m pytest -q tests/test_wetlinks_longitudinal_adapter.py
+```
+
+In `results/wetlinks_longitudinal_validation/`, the left and middle panels
+come from `late_holdout_model_metrics.csv` and `cross_site_transfer_summary.csv`.
+For the right panel, `risk_diagnostics.csv` gives correlation **0.013**,
+AUROC **0.501** and upper coverage **0.933** on 7,596 held-out site/interval
+records. Coverage is one-sided: the multiplier is the 90th standard-normal
+percentile (1.2815515655), not 1.645. The WetLinks refit uses the original
+decimal conversion and native pandas row-wise statistics for the rolling
+features. With only one other site, roundoff in the peer variance calculation
+can produce tiny nonzero spreads. Standardizing those features magnifies
+otherwise negligible differences. This reproduces the archived estimator;
+it does not interpret numerical noise as measured peer variation.
+
 | Analysis | Entry point or companion input | Reproduction setting |
 | --- | --- | --- |
 | CoNEXT primary audit | `scripts/run_conext23_external_gate.py` | April 23 development; April 24-28 conditional gate evidence. |

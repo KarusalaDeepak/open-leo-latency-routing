@@ -11,7 +11,7 @@ import sys
 
 import numpy as np
 import pandas as pd
-from scipy.stats import spearmanr
+from scipy.stats import norm, spearmanr
 from sklearn.metrics import roc_auc_score
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,25 @@ from open_leo_latency_routing.optimization.calibrated_risk import (
     add_calibrated_mixture_risk_scores,
     fit_expert_calibration,
 )
+
+
+def _reference_decimal(text: str) -> float:
+    """Read a numeric five-minute bin as in the published non-fused CSV parser."""
+    if not text or text.lower() == "nan":
+        return np.nan
+    mantissa, _, exponent = text.lower().lstrip("+-").partition("e")
+    whole, _, fraction = mantissa.partition(".")
+    # pandas 2.0 high precision retains 17 digits. Separate multiply and add
+    # to avoid platform-dependent contraction before the final decimal scaling.
+    digits = (whole + fraction)[:17]
+    number = 0.0
+    for digit in digits:
+        number = number * 10.0 + int(digit)
+    power = int(exponent or 0) + len(whole) - len(digits)
+    if abs(power) > 308:
+        return float(text)
+    value = number / 10.0**(-power) if power < 0 else number * 10.0**power
+    return -value if text.startswith("-") else value
 
 
 def _resolve(path_value: str) -> Path:
@@ -332,13 +351,16 @@ def _risk_diagnostics(predictions: pd.DataFrame) -> dict:
     disagreement = predictions["pred_disagreement_normalized"]
     corr = spearmanr(disagreement, error, nan_policy="omit")
     high_error = (error >= error.quantile(0.75)).astype(int)
-    upper_90 = predictions["pred_calibrated_fusion"] + 1.645 * predictions["pred_mixture_std"]
+    nominal = 0.90
+    z = float(norm.ppf(nominal))
+    upper_90 = predictions["pred_calibrated_fusion"] + z * predictions["pred_mixture_std"]
     return {
         "rows": int(len(predictions)),
         "spearman_disagreement_vs_absolute_error": float(corr.statistic),
         "spearman_p_value": float(corr.pvalue),
         "high_error_detection_auroc": float(roc_auc_score(high_error, disagreement)),
-        "nominal_upper_coverage": 0.90,
+        "nominal_upper_coverage": nominal,
+        "gaussian_z": z,
         "empirical_upper_coverage": float((predictions["target_next"] <= upper_90).mean()),
     }
 
@@ -403,18 +425,27 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    bins = load_time_bin_table(_resolve(args.time_bins))
+    bins = load_time_bin_table(
+        _resolve(args.time_bins),
+        converters=dict.fromkeys(
+            ("latency_mean_ms", "latency_std_ms", "latency_max_ms", "observed_replies"),
+            _reference_decimal,
+        ),
+    )
     bin_seconds = int(bins["bin_seconds"].iloc[0])
     shared_epochs = bins.groupby("bin_epoch")["relative_path"].nunique()
     bins = bins[bins["bin_epoch"].isin(shared_epochs[shared_epochs >= 2].index)].copy()
     bins["session_bin_index"] = pd.factorize(bins["bin_epoch"], sort=True)[0]
-    forecast = build_forecast_table(
-        bins,
-        target_column="latency_mean_ms",
-        lags=[1, 2, 3, 6, 12],
-        horizon_bins=1,
-        decision_cadence_seconds=bin_seconds,
-    )
+    # The reference fit used pandas' native row-wise standard deviation.
+    # Optional Bottleneck changes roundoff in the burst and peer-spread inputs.
+    with pd.option_context("compute.use_bottleneck", False):
+        forecast = build_forecast_table(
+            bins,
+            target_column="latency_mean_ms",
+            lags=[1, 2, 3, 6, 12],
+            horizon_bins=1,
+            decision_cadence_seconds=bin_seconds,
+        )
     graph_forecast = add_graph_snapshot_features(forecast)
     train, calibration_frame, selection, test, split_metadata = _time_split(
         graph_forecast

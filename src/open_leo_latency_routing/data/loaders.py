@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 import pandas as pd
 
@@ -33,9 +33,11 @@ def list_dataset_files(data_root: str | Path) -> list[Path]:
     return sorted(path for path in root.rglob("*") if path.is_file())
 
 
-def load_time_bin_table(path: str | Path) -> pd.DataFrame:
+def load_time_bin_table(
+    path: str | Path, *, converters: dict[str, Callable[[str], float]] | None = None
+) -> pd.DataFrame:
     """Load the aggregated ping time-bin table with parsed timestamps."""
-    frame = pd.read_csv(path)
+    frame = pd.read_csv(path, converters=converters)
     if frame.empty:
         return frame
 
